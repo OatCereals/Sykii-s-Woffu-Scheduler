@@ -143,6 +143,16 @@ def safe_username(name):
     return name
 
 
+def open_access_enabled():
+    """True when decoy/login are skipped (docker-direct / single-user LAN)."""
+    v = (os.environ.get("OPEN_ACCESS") or "").strip().lower()
+    return v in ("1", "true", "yes", "on")
+
+
+def default_username():
+    return safe_username(os.environ.get("DEFAULT_USER") or "local") or "local"
+
+
 def user_data_dir(username=None):
     u = username or getattr(_ctx, "username", None)
     if not u:
@@ -168,6 +178,33 @@ def user_scope(username):
 
 def current_app_user():
     return session.get("user")
+
+
+def ensure_open_access_user():
+    """Create DEFAULT_USER account + data folder if OPEN_ACCESS is on. Return username."""
+    if not open_access_enabled():
+        return None
+    username = default_username()
+    accounts = load_accounts()
+    if username not in accounts:
+        accounts[username] = {
+            "password_hash": generate_password_hash(secrets.token_hex(16)),
+            "created": datetime.now().isoformat(timespec="seconds"),
+            "open_access": True,
+        }
+        save_accounts(accounts)
+    user_data_dir(username)
+    return username
+
+
+def bind_open_access_session():
+    """Ensure default user exists and is bound to the Flask session."""
+    username = ensure_open_access_user()
+    if not username:
+        return None
+    if session.get("user") != username:
+        session["user"] = username
+    return username
 
 
 # ----------------------------- storage -----------------------------
@@ -1027,12 +1064,15 @@ def scheduler_loop():
 def login_required(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        user = current_app_user()
-        if not user or user not in load_accounts():
-            session.clear()
-            if request.path.startswith("/api/"):
-                return jsonify({"error": "Unauthorized"}), 401
-            return redirect(url_for("acceso"))
+        if open_access_enabled():
+            user = bind_open_access_session()
+        else:
+            user = current_app_user()
+            if not user or user not in load_accounts():
+                session.clear()
+                if request.path.startswith("/api/"):
+                    return jsonify({"error": "Unauthorized"}), 401
+                return redirect(url_for("acceso"))
         with user_scope(user):
             return fn(*args, **kwargs)
     return wrapper
@@ -1042,12 +1082,17 @@ def login_required(fn):
 
 @app.route("/")
 def index():
-    """Decoy: amateur complaints-test page (Spanish by default)."""
+    """OPEN_ACCESS: calendar at /. Otherwise decoy complaints page."""
+    if open_access_enabled():
+        bind_open_access_session()
+        return render_template("index.html", app_user=current_app_user())
     return render_template("decoy.html")
 
 
 @app.route("/acceso", methods=["GET"])
 def acceso():
+    if open_access_enabled():
+        return redirect("/")
     if current_app_user() and current_app_user() in load_accounts():
         return redirect(url_for("app_home"))
     return render_template("acceso.html")
@@ -1093,12 +1138,19 @@ def api_login():
 
 @app.route("/api/auth/logout", methods=["POST"])
 def api_logout():
+    if open_access_enabled():
+        # No real logout in direct mode — stay on the auto user.
+        bind_open_access_session()
+        return jsonify({"ok": True, "open_access": True, "user": current_app_user()})
     session.clear()
     return jsonify({"ok": True})
 
 
 @app.route("/api/auth/me")
 def api_me():
+    if open_access_enabled():
+        user = bind_open_access_session()
+        return jsonify({"user": user, "open_access": True})
     user = current_app_user()
     if not user or user not in load_accounts():
         return jsonify({"user": None})
@@ -1108,6 +1160,8 @@ def api_me():
 @app.route("/app")
 @login_required
 def app_home():
+    if open_access_enabled():
+        return redirect("/")
     return render_template("index.html", app_user=current_app_user())
 
 
@@ -1371,6 +1425,7 @@ def api_fix_now():
 
 
 def start_scheduler():
+    ensure_open_access_user()
     threading.Thread(target=scheduler_loop, daemon=True).start()
 
 
@@ -1378,5 +1433,6 @@ if __name__ == "__main__":
     start_scheduler()
     host = os.environ.get("WOFFU_HOST", "0.0.0.0")
     port = int(os.environ.get("WOFFU_PORT", "40"))
-    print(f"kinkyscheduler at http://{host}:{port}")
+    mode = "open-access" if open_access_enabled() else "multi-user"
+    print(f"kinkyscheduler ({mode}) at http://{host}:{port}")
     app.run(host=host, port=port, debug=False, use_reloader=False)

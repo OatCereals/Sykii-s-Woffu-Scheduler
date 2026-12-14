@@ -1,0 +1,18 @@
+# kinkyscheduler-direct — HTTPS on LAN port 7681 (no decoy / login)
+# Open: https://PI_IP:7681  → calendar immediately
+
+{
+	auto_https off
+	servers {
+		protocols h1 h2
+	}
+}
+
+:7681 {
+	tls /etc/caddy/certs/cert.pem /etc/caddy/certs/key.pem
+	encode gzip
+	header -Server
+	reverse_proxy woffu:5000 {
+		header_up X-Forwarded-Proto https
+	}
+}

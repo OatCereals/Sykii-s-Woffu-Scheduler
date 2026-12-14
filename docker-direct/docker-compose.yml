@@ -1,0 +1,47 @@
+services:
+  woffu:
+    build:
+      context: ../docker
+    image: kinkyscheduler-direct:latest
+    container_name: kinkyscheduler-direct
+    restart: unless-stopped
+    expose:
+      - "5000"
+    environment:
+      TZ: ${TZ:-Europe/Madrid}
+      WOFFU_HOST: ${WOFFU_HOST:-0.0.0.0}
+      WOFFU_PORT: ${WOFFU_PORT:-5000}
+      SECRET_KEY: ${SECRET_KEY:-}
+      OPEN_ACCESS: ${OPEN_ACCESS:-1}
+      DEFAULT_USER: ${DEFAULT_USER:-local}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-1}
+    volumes:
+      - ./data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: kinkyscheduler-direct-caddy
+    restart: unless-stopped
+    ports:
+      - "${PUBLISH_PORT:-7681}:7681"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
+      - caddy_direct_data:/data
+      - caddy_direct_config:/config
+    depends_on:
+      - woffu
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  caddy_direct_data:
+  caddy_direct_config:
