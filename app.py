@@ -1123,6 +1123,32 @@ def api_register():
     return jsonify({"ok": True, "user": username})
 
 
+@app.route("/api/auth/reset", methods=["POST"])
+def api_reset():
+    """Set a new login password. Keeps the username and that user's data folder."""
+    if open_access_enabled():
+        return jsonify({"error": "Password reset is not used in open access mode."}), 400
+    body = request.get_json(force=True) or {}
+    username = safe_username(body.get("username"))
+    password = (body.get("password") or "").strip()
+    code = (body.get("code") or "").strip()
+    if not username:
+        return jsonify({"error": "Usuario inválido (3-32 chars: a-z, 0-9, _)."}), 400
+    if len(password) < 4:
+        return jsonify({"error": "Password too short (min 4)."}), 400
+    if code != register_code():
+        return jsonify({"error": "Invalid invite code."}), 403
+    accounts = load_accounts()
+    row = accounts.get(username)
+    if not row:
+        return jsonify({"error": "Unknown username."}), 404
+    row["password_hash"] = generate_password_hash(password)
+    accounts[username] = row
+    save_accounts(accounts)
+    session["user"] = username
+    return jsonify({"ok": True, "user": username})
+
+
 @app.route("/api/auth/login", methods=["POST"])
 def api_login():
     body = request.get_json(force=True) or {}

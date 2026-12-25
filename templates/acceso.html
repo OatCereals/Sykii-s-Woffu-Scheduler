@@ -11,7 +11,7 @@
   h1 { font-size: 18px; margin: 0 0 6px; font-weight: 700; }
   .hint { font-size: 12px; color: #666; margin-bottom: 18px; }
   .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
-  .tabs button { flex: 1; padding: 8px; border: 1px solid #bbb; background: #eee; cursor: pointer; font-size: 13px; }
+  .tabs button { flex: 1; padding: 8px 4px; border: 1px solid #bbb; background: #eee; cursor: pointer; font-size: 12px; }
   .tabs button.on { background: #fff; border-bottom-color: #fff; font-weight: 700; }
   label { display: block; font-size: 12px; margin: 10px 0 4px; color: #444; }
   input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #bbb; font-size: 14px; }
@@ -27,10 +27,11 @@
 <body>
 <div class="box">
   <h1>Internal access</h1>
-  <p class="hint">Login or register with the invite code.</p>
+  <p class="hint">Login, register, or reset a password with the invite code.</p>
   <div class="tabs">
     <button type="button" class="on" id="tabLogin" onclick="show('login')">Login</button>
     <button type="button" id="tabReg" onclick="show('reg')">Register</button>
+    <button type="button" id="tabReset" onclick="show('reset')">Reset</button>
   </div>
 
   <div class="panel on" id="panelLogin">
@@ -51,6 +52,16 @@
     <button class="go" onclick="doReg()">Create account</button>
   </div>
 
+  <div class="panel" id="panelReset">
+    <label>Username</label>
+    <input id="pUser" autocomplete="username">
+    <label>New password</label>
+    <input id="pPass" type="password" autocomplete="new-password">
+    <label>Invite code</label>
+    <input id="pCode" type="password" autocomplete="off" placeholder="••••••••">
+    <button class="go" onclick="doReset()">Set new password</button>
+  </div>
+
   <div class="err" id="err"></div>
   <a class="back" href="/">← back</a>
 </div>
@@ -58,8 +69,10 @@
 function show(which){
   document.getElementById('panelLogin').classList.toggle('on', which==='login');
   document.getElementById('panelReg').classList.toggle('on', which==='reg');
+  document.getElementById('panelReset').classList.toggle('on', which==='reset');
   document.getElementById('tabLogin').classList.toggle('on', which==='login');
   document.getElementById('tabReg').classList.toggle('on', which==='reg');
+  document.getElementById('tabReset').classList.toggle('on', which==='reset');
   document.getElementById('err').textContent='';
 }
 function err(m){ document.getElementById('err').textContent=m||''; }
@@ -84,8 +97,20 @@ async function doReg(){
   if(!r.ok){ err(t.error||'Register failed'); return; }
   location.href='/app';
 }
+async function doReset(){
+  err('');
+  const username=document.getElementById('pUser').value.trim();
+  const password=document.getElementById('pPass').value;
+  const code=document.getElementById('pCode').value;
+  const r=await fetch('/api/auth/reset',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username,password,code})});
+  const t=await r.json().catch(()=>({}));
+  if(!r.ok){ err(t.error||'Reset failed'); return; }
+  location.href='/app';
+}
 document.getElementById('lPass').addEventListener('keydown',e=>{ if(e.key==='Enter') doLogin(); });
 document.getElementById('rCode').addEventListener('keydown',e=>{ if(e.key==='Enter') doReg(); });
+document.getElementById('pCode').addEventListener('keydown',e=>{ if(e.key==='Enter') doReset(); });
 </script>
 </body>
 </html>
